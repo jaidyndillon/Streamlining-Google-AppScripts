@@ -1,0 +1,113 @@
+//DISCLAIMER: I am working with AI to create this code because I am new to learning JavaScript and would not be able to create code this advanced on my own
+//My goal with doing this is to learn the workflow and get the general idea so I can do this myself in the future; thus, the annotations are for my learning process
+
+//Connect to the Google Sheet that I want to pull information from 
+function countWithColumns() {
+  //Setup source and destination files
+  const sourceFile = SpreadsheetApp.openById('1XyjS8PW1ZVKr2vkhmEWyGWgKoP0Zm2PtSpCCQlAiF5M');
+  const destFile = SpreadsheetApp.openById('1sKqQZ8fV39d04gIu4fZbVAZYsg-Qn8A-Hh2oiW5jKcg');
+
+  //Setup which sheet is the source and destination one and designate them
+  const sourceSheet = sourceFile.getSheetByName('2015');
+  const destSheet = destFile.getSheetByName('Output');
+
+  //Checks if they exist
+  if (!sourceSheet || !destSheet) {
+    throw new Error('Could not find one of the tabs. Check exact spelling and spaces')
+  }
+
+  const data = sourceSheet.getDataRange().getValues();
+  if (data.length < 2) return; //stops if no data below headers
+
+  //2026 Tab has the 2 rows merged together so it needs to check if any are merged cells
+  const lastCol = sourceSheet.getLastColumn(); //stores the column number of the rightmost column that contains data (trying to get the scope of how large the sheet is)
+  const mergedRanges = sourceSheet.getRange(1, 1, 2, lastCol).getMergedRanges(); //figures out whether a tab starts its real data on row 2 (index 1) or row 3 (index 2)
+  const hasTwoRowHeaders = mergedRanges.length > 0; // mergedRanges.length counts how many merged blocks are in mergedRanges and compares that to 0 
+  
+  //Build the headers array
+  let headers = [] //establishing a blank array that headers can be added to 
+  let startRow = 1 //default is that data starts at index 1 (row 2) 
+
+  if (hasTwoRowHeaders === true) {
+    startRow = 2 //Shifts the row that the data starts on from index 1 to index 3 (row 3) to account for merged rows
+    let lastMainHeader = ''; //tracks horizontally merged cells
+
+    //Creating a for loop to iterate through the columns that have data
+    for (let c = 0; c < lastCol; c++) { 
+      const topCell = data[0][c].toString().trim(); //Lookas at Row 1 at the current column [c]; forces the cell's value into text using .toString() and removes spaces using .trim()
+      const subCell = data[1] ? data[1][c].toString().trim() : ''; //Does the same thing for row 2, including a safety check (if second row exists in your data, it turns it into string and cleans it; if sheet only has one row total, it defaults to an empty string)
+    
+    //If topCell has text, this will update the active main category
+    //checks to see if topCell didn't have any information
+    if (topCell !== '') { 
+      lastMainHeader = topCell;
+    }
+
+    //Combine top and sub-headers cleanly
+    if (lastMainHeader !== '' && subcell !== '') {
+      headers.push(`${lastMainHeader} - ${subCell}`); 
+      //This is for horizontal merges
+      //checks if there is an active category in Row 1 and text in Row 2
+      //joins them with a hyphen using template literals (ex: sales and Q1 will become Sales - Q1 and added to headers list)
+    } else if (lastMainHeader !== '') {
+      headers.push(lastMainHeader);
+      //This is for vertical merges
+      //Row 1 has the text and Row 2 (subCell) is completely blank 
+      //This skips the hyphen and just adds it to headers
+    } else {
+      headers.push(subCell); 
+      //If column has nothing in row 1 at all and no horizontal merge, it falls back to whatever is sitting in row 2 (subCell)
+    }
+  }
+} else {
+  //For standard 1-row header
+  headers = data[0];
+}
+
+//Loop starts at startRow instead of 1 
+const catalogue = {}; //create empty dictionary 
+if (data.length <= startRow) return; //Stops if there's no actual data below headers
+
+//starts outer loop to move vertically down the rows (completely skips your header row(s) by starting at your startRow)
+for (let r = startRow; r < data.length; r++) {
+  //Starts inner loop to move horizontally across the columns from whichever row r is currently selected
+  //These two work together to go cell by cell in a grid pattern
+  for (let c = 0; c < data[r].length; c++) {
+    //Grabs the exact value inside the current cell (row r, column c) and converts it to plain text and removes spaces 
+    const item = data[r][c].toString().trim();
+
+    if (item !== '') {
+      //Checks if header exists for current column index (c)
+      //If header exists it will cleanly make it a string 
+      //If not it will name it "Column c+1"
+      const colName = headers[c] ? headers[c].toString().trim() : `'Column ${c + 1}'`;
+
+      //! here means NOT so it's asking Does catalogue not have an entry for this item yet? 
+      //If true it runs the inner code
+      //If not, it skips this block so it doesn't accidentally reset its count to 0 
+      if (!catalogue[item]) {
+        
+        //creates a new entry in catalogue
+        catalogue[item] = {
+          count: 0, //sets the starting tally at 0 
+          columns: new Set() //creates a set (sets automatically reject duplicates)
+        };
+      }
+
+      catalogue[item].count += 1; //looks up the specific item inside the catalogue, grabs its current count and adds 1 to it 
+      catalogue[item].columns.add(colName); //accesses the set stored under columns for that item and inserts the current colName (automatically checks if the name already exists inside; records it if new)
+    }
+  }
+}
+
+//Format and output
+const output = [['Item', 'Total Count', 'Found in Columns']];
+//loops through every unique entry stored in your catalogue and splits each entry into items and info
+for (const [item, info] of Object.entries(catalogue)) {
+  const columnList = Array.from(info.columns).join(', '); //array.from(info.columns) converts that set into a standard list and .join(', ') stitches all the column names together into one clean, comma-separated text string
+  output.push([item, info.count, columnList]); //bundles the item name, its total count, and its column into a single 3-cell row
+}
+
+destSheet.clearContents(); //Erases all existing text
+destSheet.getRange(1, 1, output.length, 3).setValues(output); //selects exact landing zone on  the sheet to transcribe output
+}
